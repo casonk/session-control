@@ -40,6 +40,14 @@ from session_control.federation import build_inventory, load_inventories, store_
 from session_control.handoff import handoff_targets_for
 from session_control.markdown_safe import render_markdown
 from session_control.memory import MemoryStore
+from session_control.model_choice import (
+    MODEL_PROVIDERS,
+    ModelDefaults,
+    ModelError,
+    model_suggestions,
+    resume_model,
+    with_model,
+)
 from session_control.models import ScanReport, SessionRecord
 from session_control.scanner import PROVIDERS, SessionScanner
 
@@ -110,6 +118,7 @@ def create_app(
         app_conn_monitor.start()
     app_ecu_reader = ecu_reader or read_ecu_status
     app_memory = MemoryStore(app_config.resolved_memory_dir)
+    app_models = ModelDefaults(app_config.model_defaults_path)
     app = Flask(__name__)
     app.secret_key = app_config.secret_key
 
@@ -172,6 +181,7 @@ def create_app(
         counts = Counter(session.provider for session in report.sessions)
         claude_status = app_claude_status.snapshot() if app_claude_status else None
         csrf_token = _csrf_token()
+        defaults = app_models.load()
         # Rendering the 160-row page is ~100 ms of template work, and the page only changes when
         # the scan, the notes, the Claude status or the viewer's token does, so reuse the last few
         # renders for a few seconds instead of redoing it for every load.
@@ -182,6 +192,7 @@ def create_app(
             query,
             tuple(sorted(noted)),
             repr(claude_status),
+            tuple(sorted(defaults.items())),
             request.host,
             request.script_root,
         )
@@ -190,6 +201,8 @@ def create_app(
             hit = render_cache.get(render_key)
             if hit and now - hit[0] < app_config.render_cache_seconds and hit[2] is report:
                 return hit[1].replace(_CSRF_PLACEHOLDER, csrf_token)
+        # A filtered page still offers every provider as a handoff target.
+        everything = app_scanner.scan(allow_stale=True) if providers else report
         html = render_template(
             "index.html",
             sessions=sessions,
@@ -207,6 +220,8 @@ def create_app(
             webterm_url=app_config.webterm_url,
             codex_permission_presets=CODEX_PERMISSION_PRESET_CHOICES,
             codex_permission_default=app_config.codex_permission_preset,
+            model_defaults=defaults,
+            model_suggestions=model_suggestions(everything.sessions, defaults),
         )
         with render_lock:
             if len(render_cache) >= 8:
@@ -220,8 +235,11 @@ def create_app(
         session_record = _find_session(report.sessions, public_id)
         if not session_record:
             abort(HTTPStatus.NOT_FOUND)
+        defaults = app_models.load()
         return render_template(
             "detail.html",
+            model_defaults=defaults,
+            model_suggestions=model_suggestions(report.sessions, defaults),
             session=session_record,
             csrf_token=_csrf_token(),
             webterm_url=app_config.webterm_url,
@@ -232,7 +250,40 @@ def create_app(
         )
 
     app.jinja_env.globals["handoff_targets_for"] = handoff_targets_for
+    app.jinja_env.globals["model_providers"] = MODEL_PROVIDERS
+
+    def _resume_command_with_default(item: SessionRecord, defaults: dict[str, str]) -> str:
+        """The command shown and copied: what Open runs when no model is typed."""
+        return with_model(item.resume_command, item.workspace, resume_model(item, "", defaults))
+
+    app.jinja_env.globals["resume_command_for"] = _resume_command_with_default
     app.jinja_env.filters["markdown_safe"] = render_markdown
+
+    @app.get("/models")
+    def models():
+        report = app_scanner.scan(allow_stale=True)
+        defaults = app_models.load()
+        return render_template(
+            "models.html",
+            model_defaults=defaults,
+            model_suggestions=model_suggestions(report.sessions, defaults),
+            csrf_token=_csrf_token(),
+        )
+
+    @app.post("/models")
+    def save_models():
+        changes = {
+            provider: request.form[provider]
+            for provider in MODEL_PROVIDERS
+            if provider in request.form
+        }
+        try:
+            app_models.update(changes)
+        except ModelError as exc:
+            flash(str(exc), "error")
+        else:
+            flash("Default models saved.", "success")
+        return redirect(url_for("models"))
 
     @app.get("/api/sessions")
     def api_sessions():
@@ -402,6 +453,7 @@ def create_app(
             result = app_actions.open_in_webterm(
                 public_id,
                 codex_permission_preset=codex_permission_preset,
+                model=request.form.get("model", ""),
             )
         except SessionActionError as exc:
             flash(str(exc), "error")
@@ -414,7 +466,9 @@ def create_app(
             flash("Web terminal URL is not configured (SESSION_CONTROL_WEBTERM_URL).", "error")
             return redirect(request.referrer or url_for("index"))
         try:
-            result = app_actions.handoff_in_webterm(public_id, request.form.get("target", ""))
+            result = app_actions.handoff_in_webterm(
+                public_id, request.form.get("target", ""), request.form.get("model", "")
+            )
         except SessionActionError as exc:
             flash(str(exc), "error")
             return redirect(request.referrer or url_for("index"))

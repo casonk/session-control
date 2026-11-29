@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Default models — Session Control</title>
+    <link rel="stylesheet" href="/_portfolio/theme.css">
+    <script src="/_portfolio/theme.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <script src="/_portfolio/chrome.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <h1>Default models</h1>
+          <p>Used by Open and Hand off unless you type another model at launch</p>
+        </div>
+        <div style="display:flex;gap:8px">
+          <a class="button ghost" href="{{ url_for('index') }}">Sessions</a>
+        </div>
+      </header>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <section class="messages" aria-live="polite">
+            {% for category, message in messages %}
+              <div class="message {{ category }}">{{ message }}</div>
+            {% endfor %}
+          </section>
+        {% endif %}
+      {% endwith %}
+
+      {% include "partials/model_lists.html" %}
+
+      <section class="detail-block">
+        <form class="model-defaults" method="post" action="{{ url_for('save_models') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {% for provider in model_providers %}
+            <label>
+              <span>{{ provider }}</span>
+              <input name="{{ provider }}" value="{{ model_defaults.get(provider, '') }}" list="models-{{ provider }}"
+                placeholder="CLI default" autocomplete="off" maxlength="128">
+            </label>
+          {% endfor %}
+          <button class="button primary" type="submit">Save defaults</button>
+        </form>
+        <p>Leave a field empty to keep the CLI's own default. At launch, type <code>native</code> to skip a saved default once.</p>
+      </section>
+    </main>
+  </body>
+</html>

@@ -36,7 +36,7 @@ class FakeActions:
         if self.fail:
             raise SessionActionError(self.fail)
 
-    def open_in_webterm(self, public_id, *, codex_permission_preset=None):
+    def open_in_webterm(self, public_id, *, codex_permission_preset=None, model=None):
         self.calls.append(("open", public_id, codex_permission_preset))
         self._maybe_fail()
         return SimpleNamespace(window_index=4)

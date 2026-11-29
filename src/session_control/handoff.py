@@ -128,7 +128,7 @@ def write_brief(directory: Path, session: SessionRecord, brief: str) -> Path:
     return path
 
 
-def handoff_command(session: SessionRecord, target: str, brief_path: Path) -> str:
+def handoff_command(session: SessionRecord, target: str, brief_path: Path, model: str = "") -> str:
     if target not in HANDOFF_TARGETS:
         raise HandoffError(
             f"Cannot hand off to {target!r}; choose one of: {', '.join(HANDOFF_TARGETS)}."
@@ -140,7 +140,11 @@ def handoff_command(session: SessionRecord, target: str, brief_path: Path) -> st
         "session on this work. Summarize your understanding of where things stand, then "
         "continue from there once I confirm."
     )
-    command = " ".join(shlex.quote(part) for part in (*HANDOFF_TARGETS[target], prompt))
+    program, *flags = HANDOFF_TARGETS[target]
+    # --model goes first: some CLIs take the prompt as the value of the flag before it.
+    model_args = ("--model", model) if model else ()
+    argv = (program, *model_args, *flags, prompt)
+    command = " ".join(shlex.quote(part) for part in argv)
     if session.workspace:
         return f"cd {shlex.quote(session.workspace)} && {command}"
     return command

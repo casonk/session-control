@@ -51,6 +51,16 @@ document.addEventListener("change", (event) => {
 
   if (event.target.closest("[data-session-select]")) {
     syncBulkControls();
+    return;
+  }
+
+  const target = event.target.closest("[data-model-target]");
+  const input = target?.closest("[data-handoff-form]")?.querySelector("[data-model-input]");
+  if (input) {
+    // Each provider has its own models, so a name typed for the last target is dropped.
+    input.value = "";
+    input.setAttribute("list", `models-${target.value}`);
+    input.placeholder = target.selectedOptions[0]?.dataset.modelPlaceholder || "";
   }
 });
 

@@ -1,0 +1,5 @@
+    {% for provider, names in model_suggestions.items() %}
+      <datalist id="models-{{ provider }}">
+        {% for name in names %}<option value="{{ name }}"></option>{% endfor %}
+      </datalist>
+    {% endfor %}
