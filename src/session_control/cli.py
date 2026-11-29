@@ -33,6 +33,7 @@ from session_control.federation import build_inventory
 from session_control.handoff import HANDOFF_TARGETS
 from session_control.logging_setup import configure_logging
 from session_control.memory import MemoryStoreError
+from session_control.model_choice import MODEL_PROVIDERS, ModelDefaults, ModelError
 from session_control.scanner import PROVIDERS, SessionScanner
 from session_control.web import create_app
 
@@ -253,7 +254,20 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=sorted(HANDOFF_TARGETS),
         help="target provider",
     )
+    handoff.add_argument(
+        "--model",
+        help="model for the new session (default: the saved one; 'native' for the CLI's own)",
+    )
     handoff.add_argument("--run", action="store_true", help="run the target CLI here")
+    models = subparsers.add_parser("models", help="show or set the default model per provider")
+    models_sub = models.add_subparsers(dest="models_command")
+    models_list = models_sub.add_parser("list", help="show the saved defaults")
+    models_list.add_argument("--json", action="store_true")
+    models_set = models_sub.add_parser("set", help="save a provider's default model")
+    models_set.add_argument("provider", choices=sorted(MODEL_PROVIDERS))
+    models_set.add_argument("model")
+    models_unset = models_sub.add_parser("unset", help="clear a provider's default model")
+    models_unset.add_argument("provider", choices=sorted(MODEL_PROVIDERS))
     condense = subparsers.add_parser(
         "condense", help="write a shared-memory note for a session without removing it"
     )
@@ -396,6 +410,25 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     return parser
+
+
+def _run_models(args: argparse.Namespace, config: AppConfig) -> int:
+    store = ModelDefaults(config.model_defaults_path)
+    try:
+        if args.models_command == "set":
+            store.update({args.provider: args.model})
+        elif args.models_command == "unset":
+            store.update({args.provider: ""})
+    except ModelError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    defaults = store.load()
+    if getattr(args, "json", False):
+        print(json.dumps(defaults, indent=2, sort_keys=True))
+        return 0
+    for provider in MODEL_PROVIDERS:
+        print(f"{provider:<10} {defaults.get(provider) or '(CLI default)'}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -613,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "handoff":
         try:
             _session, brief_path, command = SessionActionService(config).prepare_handoff(
-                args.session, args.target
+                args.session, args.target, args.model
             )
         except SessionActionError as exc:
             print(f"error: {exc}", file=sys.stderr)
@@ -623,6 +656,9 @@ def main(argv: list[str] | None = None) -> int:
             os.execvp("bash", ["bash", "-lc", command])
         print(f"Run: {command}")
         return 0
+
+    if args.command == "models":
+        return _run_models(args, config)
 
     if args.command == "restore":
         service = SessionActionService(config)

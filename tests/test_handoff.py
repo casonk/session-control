@@ -169,7 +169,7 @@ def test_web_route_launches_the_target_window(app_config):
                 headers={"Origin": "http://localhost"},
             )
     assert response.status_code == 302
-    launch.assert_called_once_with(session.public_id, "claude")
+    launch.assert_called_once_with(session.public_id, "claude", "")
 
 
 def test_cli_handoff_prints_the_brief_and_command(app_config, monkeypatch, capsys):
@@ -193,8 +193,8 @@ def test_list_page_offers_a_handoff_on_every_row(app_config):
     for provider, session in sessions.items():
         assert f'action="/sessions/{session.public_id}/handoff"' in page
         row = page.split(f'action="/sessions/{session.public_id}/handoff"')[1].split("</form>")[0]
-        assert f'<option value="{provider}">' not in row
-        assert '<option value="grok">' in row
+        assert f'<option value="{provider}" ' not in row
+        assert '<option value="grok" ' in row
 
 
 def _grok_event(kind: str, **update):

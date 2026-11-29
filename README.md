@@ -153,6 +153,35 @@ Treat the brief as a summary, not a transcript. Any provider can be a source or
 a target; a session is not offered a handoff to its own provider (use the normal
 resume).
 
+## Choosing models
+
+Each provider can have a saved default model, and any single launch can use a
+different one. Set defaults on the **Models** page, or with:
+
+```bash
+session-control models                      # show the saved defaults
+session-control models set claude opus
+session-control models unset claude
+session-control handoff <public-id> --to codex --model <model>   # this launch only
+```
+
+In the web UI, **Open** and **Hand off** each have a model field. The order of
+precedence is:
+
+1. the model typed for that launch (`native` means pass no override);
+2. the saved default for the provider being launched;
+3. otherwise nothing changes: a resumed session keeps its own behaviour (for
+   Codex, `SESSION_CONTROL_CODEX_RESUME_MODEL` or the recorded model) and a
+   handoff uses the CLI's default.
+
+A saved default therefore also applies when resuming an older session. **Open
+selected** uses the saved defaults. Sessions served by a local backend
+(`crew-chief code`) ignore saved defaults, though a typed model replaces theirs.
+Suggestions come from models seen in your sessions (plus Claude's aliases); any
+name the CLI accepts can be typed. Continue expects a hub slug
+(`owner/package`). Defaults are stored in
+`~/.local/share/session-control/model-defaults.json`.
+
 ## Shared agent memory
 
 Removing a session would otherwise lose what it learned. Before delete, bulk delete,

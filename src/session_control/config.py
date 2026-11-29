@@ -141,6 +141,10 @@ class AppConfig:
     def resolved_memory_dir(self) -> Path:
         return self.memory_dir or self.trash_dir.parent / "memory"
 
+    @property
+    def model_defaults_path(self) -> Path:
+        return self.trash_dir.parent / "model-defaults.json"
+
     def provider_root(self, provider: str) -> Path:
         roots = {
             "codex": self.codex_root,

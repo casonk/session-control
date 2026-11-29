@@ -33,6 +33,13 @@ from session_control.handoff import (
 )
 from session_control.home_profiles import owning_account_home
 from session_control.memory import ExtractiveCondenser, MemoryStore, build_condenser
+from session_control.model_choice import (
+    ModelDefaults,
+    ModelError,
+    resolve_model,
+    resume_model,
+    with_model,
+)
 from session_control.models import ScanError, SessionRecord
 from session_control.scanner import SessionScanner
 
@@ -137,36 +144,51 @@ class SessionActionService:
     ):
         self.config = config
         self.scanner = scanner or SessionScanner(config)
+        self.model_defaults = ModelDefaults(config.model_defaults_path)
         # A long-lived server must not block a request on a model call: removal writes the
         # fast extractive note first and upgrades it on a worker thread afterwards.
         self.background_condense = background_condense
         self._executor: ThreadPoolExecutor | None = None
 
     def open_in_webterm(
-        self, public_id: str, *, codex_permission_preset: str | None = None
+        self,
+        public_id: str,
+        *,
+        codex_permission_preset: str | None = None,
+        model: str | None = None,
     ) -> OpenResult:
         session = self._find(public_id)
+        try:
+            override = resume_model(session, model, self.model_defaults.load())
+        except ModelError as exc:
+            raise SessionActionError(str(exc)) from exc
         command = _launch_command(
             session,
             codex_permission_preset=codex_permission_preset or self.config.codex_permission_preset,
+            model=override,
         )
         return self._launch_window(session, command)
 
-    def prepare_handoff(self, public_id: str, target: str) -> tuple[SessionRecord, Path, str]:
+    def prepare_handoff(
+        self, public_id: str, target: str, model: str | None = None
+    ) -> tuple[SessionRecord, Path, str]:
         """Write the context brief for a session and return its handoff launch command."""
         session = self._find(public_id)
         try:
             brief = build_brief(session, recent_turns(session))
             path = write_brief(self.config.trash_dir.parent / "handoffs", session, brief)
-            return session, path, handoff_command(session, target, path)
-        except HandoffError as exc:
+            chosen = resolve_model(model, self.model_defaults.get(target))
+            return session, path, handoff_command(session, target, path, chosen)
+        except (HandoffError, ModelError) as exc:
             raise SessionActionError(str(exc)) from exc
         except OSError as exc:
             raise SessionActionError(f"Could not write the handoff brief: {exc}") from exc
 
-    def handoff_in_webterm(self, public_id: str, target: str) -> OpenResult:
+    def handoff_in_webterm(
+        self, public_id: str, target: str, model: str | None = None
+    ) -> OpenResult:
         """Start a new session in another provider that reads this session's brief."""
-        session, _path, command = self.prepare_handoff(public_id, target)
+        session, _path, command = self.prepare_handoff(public_id, target, model)
         return self._launch_window(session, command, name_prefix=f"{target}:")
 
     def _launch_window(
@@ -217,6 +239,7 @@ class SessionActionService:
         session_map, lookup_errors = self._find_many(deduped)
         opened: list[OpenResult] = []
         errors: list[str] = list(lookup_errors)
+        defaults = self.model_defaults.load()
         for public_id in deduped:
             session = session_map.get(public_id)
             if session is None:
@@ -225,6 +248,7 @@ class SessionActionService:
                 session,
                 codex_permission_preset=codex_permission_preset
                 or self.config.codex_permission_preset,
+                model=resume_model(session, None, defaults),
             )
             window_name = session.title[:20].strip() or session.session_id[:12]
             try:
@@ -1296,10 +1320,13 @@ def _decode_sqlite_row(value: object, columns: tuple[str, ...]) -> dict[str, Any
     return decoded
 
 
-def _launch_command(session: SessionRecord, *, codex_permission_preset: str | None) -> str:
-    if session.provider != "codex":
-        return session.resume_command
-    model = str(session.metadata.get("resume_model") or "")
+def _launch_command(
+    session: SessionRecord, *, codex_permission_preset: str | None, model: str = ""
+) -> str:
+    # A local-backend session resumes through crew-chief, whatever its provider.
+    if session.provider != "codex" or session.metadata.get("local_backend"):
+        return with_model(session.resume_command, session.workspace, model)
+    model = model or str(session.metadata.get("resume_model") or "")
     args = ["codex", "resume"]
     if model:
         args.extend(["--model", model])

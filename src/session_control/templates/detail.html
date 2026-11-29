@@ -30,11 +30,14 @@
         {% endif %}
       {% endwith %}
 
+      {% include "partials/model_lists.html" %}
+
       <section class="detail-grid">
         <div class="detail-block">
           <h2>Resume</h2>
-          <code class="command large">{{ session.resume_command }}</code>
-          <button class="button copy" type="button" data-copy="{{ session.resume_command }}">Copy</button>
+          {% set command = resume_command_for(session, model_defaults) %}
+          <code class="command large">{{ command }}</code>
+          <button class="button copy" type="button" data-copy="{{ command }}">Copy</button>
         </div>
 
         <div class="detail-block">
@@ -103,20 +106,35 @@
             </select>
           </label>
         {% endif %}
+        {% if session.provider in model_providers %}
+          {% set local = session.metadata.local_backend %}
+          <label class="model-select">
+            <span>Model</span>
+            <input class="model-input" name="model" form="open-form-detail" list="models-{{ session.provider }}"
+              placeholder="{{ local.model if local else model_defaults.get(session.provider) or session.metadata.resume_model or 'session model' }}"
+              autocomplete="off" maxlength="128">
+          </label>
+        {% endif %}
         <form id="open-form-detail" method="post" action="{{ url_for('open_session', public_id=session.public_id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button class="button primary" type="submit">Open in Web Terminal</button>
         </form>
         {% if handoff_targets %}
-          <form method="post" action="{{ url_for('handoff_session', public_id=session.public_id) }}">
+          <form method="post" action="{{ url_for('handoff_session', public_id=session.public_id) }}" data-handoff-form>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label>
               Continue in
-              <select name="target" aria-label="Continue this work in another provider">
+              <select name="target" aria-label="Continue this work in another provider" data-model-target>
                 {% for target in handoff_targets %}
-                  <option value="{{ target }}">{{ target }}</option>
+                  <option value="{{ target }}" data-model-placeholder="{{ model_defaults.get(target) or 'CLI default model' }}">{{ target }}</option>
                 {% endfor %}
               </select>
+            </label>
+            <label class="model-select">
+              <span>Model</span>
+              <input class="model-input" name="model" list="models-{{ handoff_targets[0] }}"
+                placeholder="{{ model_defaults.get(handoff_targets[0]) or 'CLI default model' }}"
+                autocomplete="off" maxlength="128" data-model-input>
             </label>
             <button class="button" type="submit" title="Starts a new session that reads a summary of this one">Hand off</button>
           </form>

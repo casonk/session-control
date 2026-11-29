@@ -26,7 +26,7 @@ class CapturingActions:
         self.calls = []
         self.deleted = []
 
-    def open_in_webterm(self, public_id, *, codex_permission_preset=None):
+    def open_in_webterm(self, public_id, *, codex_permission_preset=None, model=None):
         self.calls.append((public_id, codex_permission_preset))
         return type("OpenResult", (), {"window_index": None})()
 

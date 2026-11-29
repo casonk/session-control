@@ -752,6 +752,46 @@ select {
   border-radius: 0 8px 8px 0;
 }
 
+.handoff-form .model-input {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+.actions > .model-input {
+  grid-column: 1 / -1;
+}
+
+.model-input {
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 9px;
+  font-size: 0.84rem;
+}
+
+.model-select {
+  width: min(220px, 100%);
+  font-size: 0.76rem;
+}
+
+.delete-row [data-handoff-form] {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.delete-row .model-input,
+.delete-row [data-handoff-form] select {
+  min-height: 42px;
+}
+
+.model-defaults {
+  display: grid;
+  gap: 12px;
+  max-width: 460px;
+}
+
 .note-body {
   margin-top: 14px;
   border: 1px solid var(--line);

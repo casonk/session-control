@@ -18,6 +18,7 @@
           <p>{{ sessions|length }} visible session{{ '' if sessions|length == 1 else 's' }}</p>
         </div>
         <div style="display:flex;gap:8px">
+          <a class="button ghost" href="{{ url_for('models') }}">Models</a>
           <a class="button ghost" href="{{ url_for('memory') }}">Memory</a>
           <a class="button ghost" href="{{ url_for('coverage') }}">Coverage</a>
           <a class="button ghost" href="{{ url_for('federation') }}">All machines</a>
@@ -26,6 +27,8 @@
           <a class="button ghost" href="{{ url_for('index') }}">Refresh</a>
         </div>
       </header>
+
+      {% include "partials/model_lists.html" %}
 
       {% if codex_usage %}
         <section class="usage-strip" aria-label="Codex usage">
@@ -211,7 +214,8 @@
               {% if item.preview %}
                 <p class="preview">{{ item.preview }}</p>
               {% endif %}
-              <code class="command">{{ item.resume_command }}</code>
+              {% set command = resume_command_for(item, model_defaults) %}
+              <code class="command">{{ command }}</code>
             </div>
             <div class="actions">
               {% if item.provider == 'codex' %}
@@ -228,23 +232,32 @@
                   </select>
                 </label>
               {% endif %}
+              {% if item.provider in model_providers %}
+                {% set local = item.metadata.local_backend %}
+                <input class="model-input" name="model" form="open-form-{{ item.public_id }}" list="models-{{ item.provider }}"
+                  placeholder="{{ local.model if local else model_defaults.get(item.provider) or item.metadata.resume_model or 'session model' }}"
+                  aria-label="Model to open with" autocomplete="off" maxlength="128">
+              {% endif %}
               <form id="open-form-{{ item.public_id }}" method="post" action="{{ url_for('open_session', public_id=item.public_id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button class="button primary" type="submit">Open</button>
               </form>
               {% set targets = handoff_targets_for(item.provider) %}
               {% if targets %}
-                <form class="handoff-form" method="post" action="{{ url_for('handoff_session', public_id=item.public_id) }}">
+                <form class="handoff-form" method="post" action="{{ url_for('handoff_session', public_id=item.public_id) }}" data-handoff-form>
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                  <select name="target" aria-label="Continue this work in another provider">
+                  <select name="target" aria-label="Continue this work in another provider" data-model-target>
                     {% for target in targets %}
-                      <option value="{{ target }}">{{ target }}</option>
+                      <option value="{{ target }}" data-model-placeholder="{{ model_defaults.get(target) or 'CLI default model' }}">{{ target }}</option>
                     {% endfor %}
                   </select>
                   <button class="button" type="submit" title="Starts a new session that reads a summary of this one">Hand off</button>
+                  <input class="model-input" name="model" list="models-{{ targets[0] }}"
+                    placeholder="{{ model_defaults.get(targets[0]) or 'CLI default model' }}"
+                    aria-label="Model for the new session" autocomplete="off" maxlength="128" data-model-input>
                 </form>
               {% endif %}
-              <button class="button copy" type="button" data-copy="{{ item.resume_command }}">Copy</button>
+              <button class="button copy" type="button" data-copy="{{ command }}">Copy</button>
               <a class="button ghost" href="{{ url_for('detail', public_id=item.public_id) }}">Review</a>
               <form method="post" action="{{ url_for('delete_session', public_id=item.public_id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
