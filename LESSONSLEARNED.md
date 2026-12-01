@@ -13,6 +13,12 @@ change how future sessions work in this repo.
 
 ## Lessons
 
+- Antigravity conversation text for a handoff comes from `conversations_fts` in
+  `conversation_summaries.db`, not the protobuf `steps` table in the per-session
+  database. Slice `user_body` and `agent_body` with `[step_index, byte_offset]`
+  pairs (byte offsets into the UTF-8 body; a slice ends at the next offset for
+  that speaker). Concatenate consecutive slices from one speaker before making
+  a turn: agent steps are often a single byte. Skip rows with `chunk_index < 0`.
 - A process started from the web service lives in that service's cgroup, so
   `systemctl --user restart session-control-web.service` kills it. A tmux
   server first created by the Open action took every web-terminal window (and

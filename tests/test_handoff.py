@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest import mock
 
@@ -235,6 +236,132 @@ def test_grok_brief_merges_streamed_chunks_and_skips_tool_noise(app_config):
     ]
     brief = handoff.build_brief(session, turns)
     assert "Recent conversation" in brief and "private reasoning" not in brief
+
+
+def test_continue_brief_reads_history_and_skips_other_roles(app_config):
+    from tests.helpers import seed_continue, write_json
+
+    path = seed_continue(app_config.continue_root)
+    write_json(
+        path,
+        {
+            "sessionId": path.stem,
+            "title": "Continue repo summary",
+            "workspaceDirectory": "/workspace/shock-relay",
+            "history": [
+                {"message": {"role": "system", "content": "hidden system prompt"}},
+                {
+                    "message": {
+                        "role": "user",
+                        "content": [{"type": "text", "text": "Summarize this repository"}],
+                    }
+                },
+                {"message": {"role": "tool", "content": "tool output that must not leak"}},
+                {"message": {"role": "assistant", "content": "The repo relays messages."}},
+            ],
+        },
+    )
+    session = _sessions(app_config)["continue"]
+    turns = handoff.recent_turns(session)
+    assert [(turn.role, turn.text) for turn in turns] == [
+        ("User", "Summarize this repository"),
+        ("Assistant", "The repo relays messages."),
+    ]
+    brief = handoff.build_brief(session, turns)
+    assert "Recent conversation" in brief
+    assert "hidden system prompt" not in brief
+    assert "must not leak" not in brief
+
+
+def test_copilot_brief_reads_messages_and_skips_tool_events(app_config):
+    from tests.helpers import seed_copilot, write_jsonl
+
+    session_dir = seed_copilot(app_config.copilot_root)
+    write_jsonl(
+        session_dir / "events.jsonl",
+        [
+            {"type": "session.start", "data": {"context": {"cwd": "/workspace"}}},
+            {"type": "user.message", "data": {"content": "Compress the tool with tar gz"}},
+            {
+                "type": "assistant.message",
+                "data": {"content": "", "toolRequests": [{"name": "bash"}]},
+            },
+            {"type": "tool.execution_complete", "data": {"content": "secret tool log"}},
+            {"type": "assistant.message", "data": {"content": "Created archive.tar.gz."}},
+        ],
+    )
+    session = _sessions(app_config)["copilot"]
+    turns = handoff.recent_turns(session)
+    assert [(turn.role, turn.text) for turn in turns] == [
+        ("User", "Compress the tool with tar gz"),
+        ("Assistant", "Created archive.tar.gz."),
+    ]
+    brief = handoff.build_brief(session, turns)
+    assert "Recent conversation" in brief and "secret tool log" not in brief
+
+
+def test_agy_brief_slices_fts_bodies_by_byte_offset(app_config):
+    import sqlite3
+
+    from tests.helpers import seed_agy
+
+    conversation = seed_agy(app_config.agy_root)
+    agent_body = "Index built."
+    # Agent steps are single-byte slices of one reply, matching the live index.
+    # Their step indexes sit between the two user steps so the reply stays one turn.
+    agent_offsets = [[1 + byte * 2, byte] for byte in range(len(agent_body.encode()))]
+    # "é" is two UTF-8 bytes; the second user step starts on a character boundary.
+    user_body = "Build the indéxNow add tests"
+    split = len("Build the indéx".encode())
+    with sqlite3.connect(app_config.agy_root / "conversation_summaries.db") as connection:
+        connection.execute(
+            """
+            INSERT INTO conversations_fts (
+                conversation_id, chunk_index, user_body, agent_body,
+                user_step_byte_offsets, agent_step_byte_offsets
+            ) VALUES (?, 0, ?, ?, ?, ?)
+            """,
+            (
+                conversation.stem,
+                user_body,
+                agent_body,
+                json.dumps([[0, 0], [100, split]]),
+                json.dumps(agent_offsets),
+            ),
+        )
+        connection.execute(
+            """
+            INSERT INTO conversations_fts (
+                conversation_id, chunk_index, user_body, agent_body,
+                user_step_byte_offsets, agent_step_byte_offsets
+            ) VALUES (?, -1, ?, '', ?, NULL)
+            """,
+            (conversation.stem, "drop this chunk", "[[0, 0]]"),
+        )
+    session = _sessions(app_config)["agy"]
+    turns = handoff.recent_turns(session)
+    assert [(turn.role, turn.text) for turn in turns] == [
+        ("User", "Build the indéx"),
+        ("Assistant", "Index built."),
+        ("User", "Now add tests"),
+    ]
+    brief = handoff.build_brief(session, turns)
+    assert "Recent conversation" in brief and "drop this chunk" not in brief
+
+
+def test_agy_turns_tolerate_a_missing_or_garbled_index(tmp_path):
+    assert handoff._agy_turns(tmp_path / "conversations" / "missing.db") == []
+    index = tmp_path / "conversation_summaries.db"
+    conversation = tmp_path / "conversations" / "sess.db"
+    conversation.parent.mkdir(parents=True)
+    conversation.write_text("", encoding="utf-8")
+    import sqlite3
+
+    with sqlite3.connect(index) as connection:
+        connection.execute(
+            "CREATE TABLE conversations_fts (conversation_id TEXT, chunk_index INT, note TEXT)"
+        )
+    assert handoff._agy_turns(conversation) == []
 
 
 def test_grok_turns_tolerate_missing_or_garbled_transcripts(app_config, tmp_path):
