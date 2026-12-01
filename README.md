@@ -139,7 +139,7 @@ machine's current auth mode.
 
 A transcript can only be resumed by the provider that wrote it, so switching
 provider is a handoff: session-control writes a context brief (title, workspace
-and, for Codex and Claude Code sources, the recent conversation) under
+and the recent conversation) under
 `~/.local/share/session-control/handoffs/` and starts a **new** session in the
 target provider (Claude Code, Codex, Grok, Continue, Copilot or Antigravity)
 that reads it first. Use "Continue in" on a session's page, or:

@@ -4,7 +4,8 @@ Providers store transcripts in incompatible formats, so a Codex session cannot b
 resumed natively by Claude Code (or the reverse). A handoff instead writes a markdown
 brief from the source session and starts a *new* session in the target CLI, told to read
 it first. The brief holds the title, workspace and, where the transcript format is
-understood (Codex, Claude Code and Grok), the most recent conversation turns.
+understood (Codex, Claude Code, Grok, Continue, Copilot and Antigravity), the most
+recent conversation turns.
 """
 
 from __future__ import annotations
@@ -12,13 +13,14 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from session_control.models import SessionRecord
 from session_control.redaction import REDACTED, redact
-from session_control.scanner import _extract_text, _is_bootstrap_text
+from session_control.scanner import _extract_text, _is_bootstrap_text, _open_sqlite_readonly
 
 # Target provider -> argv prefix that starts an interactive session whose opening prompt is
 # appended as the final argument (positional for most CLIs, behind -i for Copilot and AGY).
@@ -59,6 +61,12 @@ def recent_turns(session: SessionRecord, *, limit: int = MAX_TURNS) -> list[Turn
         turns = _claude_turns(session.primary_path)
     elif session.provider == "grok":
         turns = _grok_turns(session.primary_path / "updates.jsonl")
+    elif session.provider == "continue":
+        turns = _continue_turns(session.primary_path)
+    elif session.provider == "copilot":
+        turns = _copilot_turns(session.primary_path / "events.jsonl")
+    elif session.provider == "agy":
+        turns = _agy_turns(session.primary_path)
     else:
         return []
     return turns[-limit:]
@@ -177,6 +185,143 @@ def _keep(role: str, text: str) -> Turn | None:
     if not text or _is_bootstrap_text(text):
         return None
     return Turn("User" if role == "user" else "Assistant", text)
+
+
+def _continue_turns(path: Path) -> list[Turn]:
+    """Read Continue's session JSON. Each history entry wraps one chat message."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    history = data.get("history") if isinstance(data, dict) else None
+    if not isinstance(history, list):
+        return []
+    turns: list[Turn] = []
+    for entry in history:
+        message = entry.get("message") if isinstance(entry, dict) else None
+        if not isinstance(message, dict):
+            continue
+        role = str(message.get("role") or "")
+        if role not in ("user", "assistant"):
+            continue
+        turn = _keep(role, _extract_text(message.get("content")))
+        if turn:
+            turns.append(turn)
+    return turns
+
+
+def _copilot_turns(path: Path) -> list[Turn]:
+    """Read Copilot's events log. Tool events are not conversation text."""
+    turns: list[Turn] = []
+    for row in _jsonl(path):
+        kind = row.get("type")
+        data = row.get("data")
+        if kind not in ("user.message", "assistant.message") or not isinstance(data, dict):
+            continue
+        role = "user" if kind == "user.message" else "assistant"
+        turn = _keep(role, _extract_text(data.get("content")))
+        if turn:
+            turns.append(turn)
+    return turns
+
+
+def _agy_turns(conversation_db: Path) -> list[Turn]:
+    """Read an Antigravity conversation from the FTS index, not the step protobufs.
+
+    ``conversations_fts`` stores each chunk's user and agent text in ``user_body`` and
+    ``agent_body``. ``user_step_byte_offsets`` and ``agent_step_byte_offsets`` are JSON
+    ``[step_index, byte_offset]`` pairs into the UTF-8 body; a slice runs to the next
+    offset of that same speaker. Agent steps are often a single byte, so consecutive
+    slices from one speaker are one turn.
+    """
+    session_id = conversation_db.stem
+    index = conversation_db.parent.parent / "conversation_summaries.db"
+    try:
+        connection = _open_sqlite_readonly(index)
+    except (OSError, sqlite3.Error):
+        return []
+    try:
+        try:
+            rows = connection.execute(
+                """
+                SELECT chunk_index, user_body, agent_body,
+                       user_step_byte_offsets, agent_step_byte_offsets
+                FROM conversations_fts
+                WHERE conversation_id = ?
+                ORDER BY chunk_index
+                """,
+                (session_id,),
+            ).fetchall()
+        except sqlite3.Error:
+            return []
+    finally:
+        connection.close()
+
+    pieces: list[tuple[int, str, str]] = []
+    for chunk_index, user_body, agent_body, user_offsets, agent_offsets in rows:
+        try:
+            chunk = int(chunk_index)
+        except (TypeError, ValueError):
+            continue
+        if chunk < 0:
+            continue
+        pieces.extend(_agy_slices(user_body, user_offsets, "user"))
+        pieces.extend(_agy_slices(agent_body, agent_offsets, "assistant"))
+    pieces.sort(key=lambda item: item[0])
+
+    merged: list[tuple[str, str]] = []
+    for _step, role, text in pieces:
+        if merged and merged[-1][0] == role:
+            merged[-1] = (role, merged[-1][1] + text)
+        else:
+            merged.append((role, text))
+    turns: list[Turn] = []
+    for role, text in merged:
+        turn = _keep(role, text)
+        if turn:
+            turns.append(turn)
+    return turns
+
+
+def _agy_offset_pairs(value: Any) -> list[tuple[int, int]]:
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(value, list):
+        return []
+    pairs: list[tuple[int, int]] = []
+    for item in value:
+        if (
+            isinstance(item, (list, tuple))
+            and len(item) >= 2
+            and isinstance(item[0], int)
+            and not isinstance(item[0], bool)
+            and isinstance(item[1], int)
+            and not isinstance(item[1], bool)
+        ):
+            pairs.append((item[0], item[1]))
+    pairs.sort()
+    return pairs
+
+
+def _agy_slices(body: Any, offsets: Any, role: str) -> list[tuple[int, str, str]]:
+    pairs = _agy_offset_pairs(offsets)
+    if body is None or not pairs:
+        return []
+    raw = body if isinstance(body, (bytes, bytearray)) else str(body).encode("utf-8")
+    slices: list[tuple[int, str, str]] = []
+    for index, (step, start) in enumerate(pairs):
+        end = pairs[index + 1][1] if index + 1 < len(pairs) else len(raw)
+        start = max(0, min(start, len(raw)))
+        end = max(start, min(end, len(raw)))
+        text = raw[start:end].decode("utf-8", errors="replace")
+        if text:
+            slices.append((step, role, text))
+    return slices
 
 
 def _codex_turns(path: Path) -> list[Turn]:
