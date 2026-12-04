@@ -15,7 +15,7 @@
       <header class="topbar">
         <div>
           <h1>Session Control</h1>
-          <p>{{ sessions|length }} visible session{{ '' if sessions|length == 1 else 's' }}</p>
+          <p data-visible-count>{{ sessions|length }} visible session{{ '' if sessions|length == 1 else 's' }}</p>
         </div>
         <div style="display:flex;gap:8px">
           <a class="button ghost" href="{{ url_for('models') }}">Models</a>
@@ -110,15 +110,15 @@
         </section>
       {% endif %}
 
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          <section class="messages" aria-live="polite">
+      <section class="messages" aria-live="polite" data-messages>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
             {% for category, message in messages %}
               <div class="message {{ category }}">{{ message }}</div>
             {% endfor %}
-          </section>
-        {% endif %}
-      {% endwith %}
+          {% endif %}
+        {% endwith %}
+      </section>
 
       {% if errors %}
         <section class="messages" aria-live="polite">
@@ -176,7 +176,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button class="button primary" type="submit" data-selected-action disabled>Open selected</button>
           </form>
-          <form id="bulk-delete-form" method="post" action="{{ url_for('bulk_delete_sessions') }}" data-bulk-form>
+          <form id="bulk-delete-form" method="post" action="{{ url_for('bulk_delete_sessions') }}" data-bulk-form data-session-delete>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button class="button danger" type="submit" data-selected-action disabled>Delete selected</button>
           </form>
@@ -185,7 +185,7 @@
 
       <section class="session-list" aria-label="Sessions">
         {% for item in sessions %}
-          <article class="session">
+          <article class="session" data-session-id="{{ item.public_id }}">
             <label class="session-select" aria-label="Select {{ item.title }}">
               <input type="checkbox" value="{{ item.public_id }}" data-session-select {% if item.active %}data-active="true"{% endif %}>
             </label>
@@ -259,7 +259,7 @@
               {% endif %}
               <button class="button copy" type="button" data-copy="{{ command }}">Copy</button>
               <a class="button ghost" href="{{ url_for('detail', public_id=item.public_id) }}">Review</a>
-              <form method="post" action="{{ url_for('delete_session', public_id=item.public_id) }}">
+              <form method="post" action="{{ url_for('delete_session', public_id=item.public_id) }}" data-session-delete>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button class="button danger" type="submit" {% if item.active %}disabled{% endif %}>Delete</button>
               </form>

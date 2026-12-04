@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Session and bulk deletion now remove canonical deleted rows in place, and model-default saves confirm in place,
+  while ordinary form redirects remain available. A loopback-only synthetic nonce endpoint lets Tachometer measure
+  mutation visibility without reading or deleting a real session.
 - Read Continue, Copilot and Antigravity sessions as handoff sources. A handoff from any of them now carries the recent conversation instead of only the opening message. Continue reads `history` in the session JSON (user and assistant messages only). Copilot reads `user.message` and `assistant.message` events and leaves tool events out. Antigravity reads `conversations_fts` in `conversation_summaries.db`: each chunk's `user_body` and `agent_body` are sliced by `[step_index, byte_offset]` pairs, and consecutive slices from one speaker are one turn. A negative `chunk_index` row is skipped.
 - `GET /api/update-rate` reports the index page's effective update rate (shown on tachometer's latency page). Documentation fix: `SESSION_CONTROL_SCAN_MAX_STALE=0` still reuses a report for `SESSION_CONTROL_SCAN_CACHE_TTL` (5 s); it does not scan on every load.
 - The index page's update rate is configurable per service: `SESSION_CONTROL_SCAN_MAX_STALE`, `SESSION_CONTROL_SCAN_KEEPWARM` and the new `SESSION_CONTROL_RENDER_CACHE_TTL` (seconds; defaults 60 / 30 / 10; `0` is allowed). See `config/session-control.env.example`.

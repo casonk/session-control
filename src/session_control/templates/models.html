@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/_portfolio/theme.css">
     <script src="/_portfolio/theme.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <script defer src="{{ url_for('static', filename='app.js') }}"></script>
     <script src="/_portfolio/chrome.js" defer></script>
   </head>
   <body>
@@ -21,20 +22,20 @@
         </div>
       </header>
 
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          <section class="messages" aria-live="polite">
+      <section class="messages" aria-live="polite" data-messages>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
             {% for category, message in messages %}
               <div class="message {{ category }}">{{ message }}</div>
             {% endfor %}
-          </section>
-        {% endif %}
-      {% endwith %}
+          {% endif %}
+        {% endwith %}
+      </section>
 
       {% include "partials/model_lists.html" %}
 
       <section class="detail-block">
-        <form class="model-defaults" method="post" action="{{ url_for('save_models') }}">
+        <form class="model-defaults" method="post" action="{{ url_for('save_models') }}" data-model-defaults>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           {% for provider in model_providers %}
             <label>

@@ -6,6 +6,7 @@ import contextlib
 import hmac
 import ipaddress
 import logging
+import re
 import secrets
 import ssl
 import threading
@@ -145,6 +146,17 @@ def create_app(
             # The ingestion route has separate bearer-token authentication and
             # is normally reachable only through an mTLS Caddy route.
             return
+        if (
+            request.path == "/api/benchmark/session-mutation"
+            and request.remote_addr
+            and ipaddress.ip_address(request.remote_addr).is_loopback
+            and hmac.compare_digest(
+                request.headers.get("X-Tachometer-Safe-Mutation", ""), "synthetic-v1"
+            )
+        ):
+            # This isolated nonce store cannot read or mutate a real session. Keep the
+            # exemption both loopback-only and explicitly opted into by Tachometer.
+            return
         source = _request_source(request)
         if source and not _same_origin(source, app_config, request):
             logger.warning("rejected %s %s: cross-origin", request.method, request.path)
@@ -280,8 +292,18 @@ def create_app(
         try:
             app_models.update(changes)
         except ModelError as exc:
+            if request.headers.get("X-Requested-With") == "fetch":
+                return jsonify({"ok": False, "error": str(exc)}), HTTPStatus.BAD_REQUEST
             flash(str(exc), "error")
         else:
+            if request.headers.get("X-Requested-With") == "fetch":
+                return jsonify(
+                    {
+                        "ok": True,
+                        "message": "Default models saved.",
+                        "defaults": app_models.load(),
+                    }
+                )
             flash("Default models saved.", "success")
         return redirect(url_for("models"))
 
@@ -495,8 +517,9 @@ def create_app(
         )
         if result.opened:
             flash(f"Opened {len(result.opened)} selected session(s).", "success")
-        for error in result.errors:
-            flash(error, "error")
+        if request.headers.get("X-Requested-With") != "fetch":
+            for error in result.errors:
+                flash(error, "error")
         if result.opened:
             last_index = result.opened[-1].window_index if result.opened else None
             return redirect(_term_url(app_config.webterm_url, last_index))
@@ -507,32 +530,76 @@ def create_app(
         try:
             result = app_actions.delete(public_id)
         except SessionActionError as exc:
+            if request.headers.get("X-Requested-With") == "fetch":
+                return jsonify({"ok": False, "error": str(exc)}), HTTPStatus.CONFLICT
             flash(str(exc), "error")
             return redirect(request.referrer or url_for("index"))
-        flash(
+        message = (
             f"Deleted {result.moved_count} item(s) for {result.session.provider} session "
-            f"{result.session.session_id}.",
-            "success",
+            f"{result.session.session_id}."
         )
+        if request.headers.get("X-Requested-With") == "fetch":
+            return jsonify({"ok": True, "deleted_ids": [public_id], "message": message})
+        flash(message, "success")
         return redirect(url_for("index"))
 
     @app.post("/sessions/bulk/delete")
     def bulk_delete_sessions():
         public_ids = _posted_session_ids()
         if not public_ids:
+            if request.headers.get("X-Requested-With") == "fetch":
+                return (
+                    jsonify({"ok": False, "error": "Select at least one session to delete."}),
+                    HTTPStatus.BAD_REQUEST,
+                )
             flash("Select at least one session to delete.", "error")
             return redirect(request.referrer or url_for("index"))
         result = app_actions.delete_many(public_ids)
+        message = ""
         if result.deleted:
-            moved_count = sum(item.moved_count for item in result.deleted)
-            flash(
+            moved_count = sum(getattr(item, "moved_count", 1) for item in result.deleted)
+            message = (
                 f"Deleted {len(result.deleted)} selected session(s), moving "
-                f"{moved_count} item(s) to trash.",
-                "success",
+                f"{moved_count} item(s) to trash."
+            )
+            if request.headers.get("X-Requested-With") != "fetch":
+                flash(message, "success")
+        if request.headers.get("X-Requested-With") == "fetch":
+            deleted_ids = [
+                getattr(getattr(item, "session", None), "public_id", None) or public_ids[index]
+                for index, item in enumerate(result.deleted)
+            ]
+            return jsonify(
+                {
+                    "ok": not result.errors,
+                    "deleted_ids": deleted_ids,
+                    "message": message,
+                    "errors": list(result.errors),
+                }
             )
         for error in result.errors:
             flash(error, "error")
         return redirect(url_for("index"))
+
+    @app.post("/api/benchmark/session-mutation")
+    def benchmark_session_mutation():
+        """Safe synthetic canonical-state target for Tachometer; never touches sessions."""
+        payload = request.get_json(silent=True) or {}
+        nonce = str(payload.get("nonce") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", nonce):
+            return jsonify({"ok": False, "error": "valid nonce required"}), HTTPStatus.BAD_REQUEST
+        state = app.config.setdefault("SESSION_MUTATION_BENCHMARK_STATE", {})
+        state[nonce] = {"public_id": nonce, "deleted": True}
+        while len(state) > 100:
+            state.pop(next(iter(state)))
+        return jsonify({"ok": True, "session": state[nonce]}), HTTPStatus.ACCEPTED
+
+    @app.get("/api/benchmark/session-mutation/<nonce>")
+    def benchmark_session_mutation_state(nonce: str):
+        item = app.config.setdefault("SESSION_MUTATION_BENCHMARK_STATE", {}).get(nonce)
+        if item is None:
+            return jsonify({"ok": False, "error": "nonce not found"}), HTTPStatus.NOT_FOUND
+        return jsonify({"ok": True, "session": item})
 
     @app.template_filter("datetime")
     def _datetime_filter(value: str) -> str:

@@ -243,6 +243,24 @@ def test_delete_route_removes_session(app_config):
     assert not SessionScanner(app_config).scan(providers=("continue",)).sessions
 
 
+def test_fetch_delete_returns_canonical_deleted_id_without_redirect(app_config):
+    seed_continue(app_config.continue_root)
+    app = create_app(app_config)
+    client = app.test_client()
+    token = _csrf(client)
+    session = SessionScanner(app_config).scan(providers=("continue",)).sessions[0]
+
+    response = client.post(
+        f"/sessions/{session.public_id}/delete",
+        data={"csrf_token": token},
+        headers={"Origin": "http://localhost", "X-Requested-With": "fetch"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["deleted_ids"] == [session.public_id]
+    assert not SessionScanner(app_config).scan(providers=("continue",)).sessions
+
+
 def test_delete_redirect_does_not_show_cached_session(app_config):
     seed_continue(app_config.continue_root)
     app = create_app(app_config)
@@ -284,6 +302,41 @@ def test_bulk_delete_route_removes_selected_sessions(app_config):
 
     assert response.status_code == 302
     assert SessionScanner(app_config).scan().sessions == ()
+
+
+def test_index_marks_delete_forms_for_in_place_reconciliation(app_config):
+    seed_continue(app_config.continue_root)
+    body = create_app(app_config).test_client().get("/").get_data(as_text=True)
+
+    assert "data-session-id=" in body
+    assert "data-session-delete" in body
+    assert "data-visible-count" in body
+
+
+def test_session_mutation_benchmark_is_isolated_and_nonce_visible(app_config):
+    client = create_app(app_config).test_client()
+    nonce = "session-benchmark-12345678"
+    headers = {"X-Tachometer-Safe-Mutation": "synthetic-v1"}
+
+    response = client.post(
+        "/api/benchmark/session-mutation", json={"nonce": nonce}, headers=headers
+    )
+
+    assert response.status_code == 202
+    assert response.get_json()["session"] == {"public_id": nonce, "deleted": True}
+    visible = client.get(f"/api/benchmark/session-mutation/{nonce}")
+    assert visible.status_code == 200
+    assert visible.get_json()["session"]["public_id"] == nonce
+
+
+def test_session_mutation_benchmark_requires_explicit_safe_header(app_config):
+    client = create_app(app_config).test_client()
+
+    response = client.post(
+        "/api/benchmark/session-mutation", json={"nonce": "session-benchmark-12345678"}
+    )
+
+    assert response.status_code == 403
 
 
 ECU_DOCUMENT = {
