@@ -80,3 +80,95 @@ document.addEventListener("submit", (event) => {
 });
 
 syncBulkControls();
+
+function showMessage(message, category = "success") {
+  if (!message) return;
+  let messages = document.querySelector("[data-messages]");
+  if (!messages) {
+    messages = document.createElement("section");
+    messages.className = "messages";
+    messages.dataset.messages = "";
+    messages.setAttribute("aria-live", "polite");
+    document.querySelector("main")?.prepend(messages);
+  }
+  const item = document.createElement("div");
+  item.className = `message ${category}`;
+  item.textContent = message;
+  messages.replaceChildren(item);
+}
+
+function syncVisibleCount() {
+  const count = document.querySelectorAll("[data-session-id]").length;
+  const label = document.querySelector("[data-visible-count]");
+  if (label) label.textContent = `${count} visible session${count === 1 ? "" : "s"}`;
+  const list = document.querySelector(".session-list");
+  if (list && count === 0 && !list.querySelector(".empty")) {
+    const empty = document.createElement("section");
+    empty.className = "empty";
+    empty.textContent = "No sessions matched.";
+    list.append(empty);
+  }
+}
+
+document.addEventListener("submit", async (event) => {
+  const form = event.target.closest("[data-session-delete]");
+  if (!form || form.dataset.busy === "true") return;
+  event.preventDefault();
+  form.dataset.busy = "true";
+  const button = event.submitter || form.querySelector("button");
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(form.action, {
+      method: "POST",
+      body: new FormData(form),
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "fetch" },
+    });
+    const result = await response.json();
+    for (const publicId of result.deleted_ids || []) {
+      const row = [...document.querySelectorAll("[data-session-id]")]
+        .find(item => item.dataset.sessionId === publicId);
+      row?.remove();
+    }
+    syncBulkControls();
+    syncVisibleCount();
+    if (result.message) showMessage(result.message, "success");
+    if (!response.ok || !result.ok) {
+      showMessage((result.errors || []).join("; ") || result.error || `HTTP ${response.status}`, "error");
+    }
+  } catch (error) {
+    showMessage(`Could not delete the session: ${error.message}`, "error");
+  } finally {
+    form.dataset.busy = "false";
+    if (button && document.contains(button)) button.disabled = false;
+  }
+});
+
+document.addEventListener("submit", async (event) => {
+  const form = event.target.closest("[data-model-defaults]");
+  if (!form || form.dataset.busy === "true") return;
+  event.preventDefault();
+  form.dataset.busy = "true";
+  const button = event.submitter || form.querySelector("button");
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(form.action, {
+      method: "POST",
+      body: new FormData(form),
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "fetch" },
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    for (const [provider, value] of Object.entries(result.defaults || {})) {
+      const input = form.elements.namedItem(provider);
+      if (input) input.value = value;
+    }
+    showMessage(result.message, "success");
+  } catch (error) {
+    showMessage(`Could not save model defaults: ${error.message}`, "error");
+  } finally {
+    form.dataset.busy = "false";
+    if (button) button.disabled = false;
+  }
+});

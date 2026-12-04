@@ -177,6 +177,27 @@ def test_models_page_saves_defaults_and_the_list_shows_them(app_config):
     assert ModelDefaults(app_config.model_defaults_path).get("claude") == "opus"
 
 
+def test_fetch_model_save_returns_canonical_defaults(app_config):
+    client = create_app(app_config).test_client()
+    page = client.get("/models").get_data(as_text=True)
+    with client.session_transaction() as flask_session:
+        token = flask_session["csrf_token"]
+
+    response = client.post(
+        "/models",
+        data={"claude": "opus", "csrf_token": token},
+        headers={"Origin": "http://localhost", "X-Requested-With": "fetch"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "ok": True,
+        "message": "Default models saved.",
+        "defaults": {"claude": "opus"},
+    }
+    assert "data-model-defaults" in page and "app.js" in page
+
+
 def test_models_page_requires_the_csrf_token(app_config):
     client = create_app(app_config).test_client()
     response = client.post("/models", data={"claude": "opus"})
