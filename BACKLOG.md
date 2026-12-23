@@ -11,16 +11,16 @@ and move them to Done.
 
 ## Pending
 
-- [ ] [codecov:2026-11-25] **Raise patch coverage on PR #74: 91.3043% patched, 2 changed lines have no test coverage.** Files: src/session_control/scanner.py (2 missing, 90.47%). Add tests for the uncovered lines. (codecov-pr:74, https://github.com/casonk/session-control/pull/74#issuecomment-7155537290)
-- [ ] [codecov:2026-11-20] **Raise patch coverage on PR #68: 98.1132% patched, 1 changed lines have no test coverage.** Files: src/session_control/memory.py (1 missing, 83.33%). Add tests for the uncovered lines. (codecov-pr:68, https://github.com/casonk/session-control/pull/68#issuecomment-7048965325)
-- [ ] [manual:2026-11-13] Degrade the `werkzeug` request log (one INFO line per
-  request, including polled pages) to WARNING, or DEBUG for polled endpoints,
-  per the portfolio logging convention. Do it once the journal volume is known.
-
 ## In Progress
 
 ## Done
 
+- [x] [codecov:2026-11-25] **Patch coverage on PR #74.** The two uncovered lines in `scanner.py` (a failed
+  background refresh) now have a test.
+- [x] [codecov:2026-11-20] **Patch coverage on PR #68.** The uncovered fallback line in `memory.py` (a note
+  with no usable date) now has a test.
+- [x] [manual:2026-11-13] **Quiet the `werkzeug` request log.** Measured over one day, request lines were
+  about 96% of the service's journal. Successful requests are now logged only at DEBUG.
 - [x] [manual:2026-12-23] **Upload build artifacts from CI.** The `build` job keeps the wheel and sdist for 14 days.
 - [x] [manual:2026-12-23] **Run CI jobs only when relevant files change.** Jobs are skipped when a change cannot affect them (rules in `ci.yml`).
 - [x] [bug-sweep:2026-11-29] **High — redact quoted/multiword named secrets.** Quoted

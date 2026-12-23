@@ -35,7 +35,7 @@ from session_control.logging_setup import configure_logging
 from session_control.memory import MemoryStoreError
 from session_control.model_choice import MODEL_PROVIDERS, ModelDefaults, ModelError
 from session_control.scanner import PROVIDERS, SessionScanner
-from session_control.web import create_app
+from session_control.web import QuietRequestHandler, create_app
 
 
 def _truthy(value: str | None) -> bool:
@@ -477,7 +477,10 @@ def main(argv: list[str] | None = None) -> int:
         }:
             scanner.warm_in_background()
         create_app(config, scanner=scanner).run(
-            host=host, port=port, debug=getattr(args, "debug", False)
+            host=host,
+            port=port,
+            debug=getattr(args, "debug", False),
+            request_handler=QuietRequestHandler,
         )
         return 0
 
