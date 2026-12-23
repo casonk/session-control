@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+
+### Changed
+- CI: jobs are skipped when a change cannot affect them (rules in `ci.yml`).
 - Redaction masks quoted secret values whole (any length, including JSON-escaped and truncated quotes) and multiword `NAME=value` env lines; before, a quoted passphrase with spaces could be stored in handoffs and memory notes. Notes and briefs written earlier are not rewritten.
 - A damaged cold-memory bundle is no longer rewritten from a partial read. Appending to it now fails, leaving the bundle and the live notes in place until it is moved aside.
 - A scan already running when a session action invalidates the cache no longer publishes its stale report.
