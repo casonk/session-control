@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Redaction masks quoted secret values whole (any length, including JSON-escaped and truncated quotes) and multiword `NAME=value` env lines; before, a quoted passphrase with spaces could be stored in handoffs and memory notes. Notes and briefs written earlier are not rewritten.
 - Session and bulk deletion now remove canonical deleted rows in place, and model-default saves confirm in place,
   while ordinary form redirects remain available. A loopback-only synthetic nonce endpoint lets Tachometer measure
   mutation visibility without reading or deleting a real session.

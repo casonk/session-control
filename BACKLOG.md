@@ -11,10 +11,6 @@ and move them to Done.
 
 ## Pending
 
-- [ ] [bug-sweep:2026-11-29] **High — redact quoted/multiword named secrets before persisting handoffs and memory.**
-  `_NAMED_SECRET` stops at whitespace, so values such as `password="two words here"` mask only the first word and leave
-  the rest of the secret in generated handoffs/condensed notes (`src/session_control/redaction.py:59-65`). Extend the parser for quoted and
-  line-delimited values without swallowing adjacent prose, and add synthetic multiword password/token tests.
 - [ ] [bug-sweep:2026-11-29] **Medium — refuse to append over a corrupt cold-memory bundle.**
   `read_bundle` returns partial/empty data on archive corruption and `append` then rewrites the target from that result,
   silently discarding older notes (`src/session_control/memory_cold.py:37-75`). Distinguish a valid empty archive from a
@@ -33,6 +29,8 @@ and move them to Done.
 
 ## Done
 
+- [x] [bug-sweep:2026-11-29] **High — redact quoted/multiword named secrets.** Quoted
+  values and multiword env lines are masked whole (unquoted multiword YAML/prose values are not).
 - [x] [manual:2026-11-30] **Handoff transcript readers for Continue, Copilot and AGY.**
   A handoff brief now carries the recent conversation for those sources. AGY text
   comes from `conversations_fts` bodies sliced by `[step, byte]` offsets. Continue
