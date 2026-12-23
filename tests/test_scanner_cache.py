@@ -267,3 +267,24 @@ def test_a_scan_in_flight_during_invalidate_is_not_cached(monkeypatch, backgroun
     worker.join(5)
 
     assert scanner.scan() == "after-action"
+
+
+def test_a_failed_background_refresh_keeps_the_old_report_and_warns(monkeypatch, caplog):
+    from types import SimpleNamespace
+
+    scanner = SessionScanner(
+        SimpleNamespace(scan_cache_ttl_seconds=5.0, scan_max_stale_seconds=60.0)
+    )
+
+    def broken(providers):
+        raise OSError("unreadable store")
+
+    monkeypatch.setattr(scanner, "_do_scan", lambda providers: "old")
+    assert scanner.scan() == "old"
+    monkeypatch.setattr(scanner, "_do_scan", broken)
+
+    scanner._refresh(None)
+
+    assert scanner._cache[None][1] == "old"
+    assert None not in scanner._refreshing
+    assert "background scan refresh failed" in caplog.text

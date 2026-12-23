@@ -206,13 +206,17 @@ def test_the_default_env_file_is_the_repo_local_one():
 def test_web_is_the_default_command_and_binds_to_loopback(env):
     with mock.patch.object(cli, "create_app") as create:
         assert cli.main([]) == 0
-    create.return_value.run.assert_called_once_with(host="127.0.0.1", port=5420, debug=False)
+    create.return_value.run.assert_called_once_with(
+        host="127.0.0.1", port=5420, debug=False, request_handler=cli.QuietRequestHandler
+    )
 
 
 def test_web_takes_host_port_and_debug_from_flags(env):
     with mock.patch.object(cli, "create_app") as create:
         cli.main(["web", "--host", "localhost", "--port", "6000", "--debug"])
-    create.return_value.run.assert_called_once_with(host="localhost", port=6000, debug=True)
+    create.return_value.run.assert_called_once_with(
+        host="localhost", port=6000, debug=True, request_handler=cli.QuietRequestHandler
+    )
 
 
 def test_web_defaults_come_from_the_environment(env, monkeypatch):

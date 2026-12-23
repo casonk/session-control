@@ -837,3 +837,10 @@ def test_append_extends_a_valid_empty_bundle(app_config):
         pass
     path = memory_cold.append(directory, moment, {"entries/a.md": b"one"})
     assert memory_cold.read_bundle(path) == {"entries/a.md": b"one"}
+
+
+def test_a_note_without_a_usable_date_counts_as_active_now():
+    entry = mock.Mock(meta={"updated_at": "not a date", "created_at": ""})
+
+    before = datetime.now(UTC)
+    assert before <= memory._entry_activity(entry) <= datetime.now(UTC)

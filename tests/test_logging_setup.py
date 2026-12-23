@@ -6,9 +6,11 @@ import logging
 import sys
 
 import pytest
+from werkzeug.serving import WSGIRequestHandler
 
 from session_control import cli
 from session_control.logging_setup import RedactingFilter, configure_logging, resolve_level
+from session_control.web import QuietRequestHandler
 
 SECRET = "sk-ant-api03-" + "A" * 40
 
@@ -137,3 +139,25 @@ def test_rotation_failure_keeps_logging(tmp_path):
             logger.warning("0123456789 line")
     handler.close()
     assert (tmp_path / "r.log").read_text().count("line") == 5
+
+
+@pytest.mark.parametrize(
+    ("level", "status", "logged"),
+    [
+        (logging.INFO, 200, False),
+        (logging.INFO, 302, False),
+        (logging.INFO, 404, True),
+        (logging.INFO, 500, True),
+        (logging.INFO, "-", True),
+        (logging.DEBUG, 200, True),
+    ],
+)
+def test_successful_requests_are_logged_only_at_debug(monkeypatch, level, status, logged):
+    seen = []
+    monkeypatch.setattr(WSGIRequestHandler, "log_request", lambda self, *args: seen.append(args))
+    logging.getLogger().setLevel(level)
+    handler = object.__new__(QuietRequestHandler)
+
+    handler.log_request(status, 10)
+
+    assert bool(seen) is logged

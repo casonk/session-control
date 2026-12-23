@@ -27,6 +27,7 @@ from flask import (
     session,
     url_for,
 )
+from werkzeug.serving import WSGIRequestHandler
 
 from session_control.actions import SessionActionError, SessionActionService
 from session_control.claude_status import ClaudeStatusPoller
@@ -98,6 +99,20 @@ def _update_rate(config: AppConfig) -> dict:
             "SESSION_CONTROL_RENDER_CACHE_TTL": config.render_cache_seconds,
         },
     }
+
+
+class QuietRequestHandler(WSGIRequestHandler):
+    """Leave successful requests out of the log unless the service runs at DEBUG.
+
+    Pages here are polled, and one INFO line per request was most of the journal. Client and
+    server errors are still logged.
+    """
+
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        succeeded = str(code).isdigit() and int(code) < HTTPStatus.BAD_REQUEST
+        if succeeded and not logging.getLogger().isEnabledFor(logging.DEBUG):
+            return
+        super().log_request(code, size)
 
 
 def create_app(
