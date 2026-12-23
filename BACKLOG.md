@@ -11,10 +11,6 @@ and move them to Done.
 
 ## Pending
 
-- [ ] [bug-sweep:2026-11-29] **Medium — refuse to append over a corrupt cold-memory bundle.**
-  `read_bundle` returns partial/empty data on archive corruption and `append` then rewrites the target from that result,
-  silently discarding older notes (`src/session_control/memory_cold.py:37-75`). Distinguish a valid empty archive from a
-  failed read and preserve/quarantine the original; test a truncated existing bundle followed by append.
 - [ ] [bug-sweep:2026-11-29] **Medium — fence in-flight scan refreshes when invalidating after a session action.**
   `invalidate()` only clears `_cache`; a background `_refresh()` that started earlier can write its stale report afterward,
   temporarily resurrecting deleted or moved sessions (`src/session_control/scanner.py:95-102,181-184`). Add an invalidation
@@ -31,6 +27,8 @@ and move them to Done.
 
 - [x] [bug-sweep:2026-11-29] **High — redact quoted/multiword named secrets.** Quoted
   values and multiword env lines are masked whole (unquoted multiword YAML/prose values are not).
+- [x] [bug-sweep:2026-11-29] **Medium — refuse to append over a corrupt cold-memory bundle.**
+  `append` reads the whole bundle strictly and fails without touching it.
 - [x] [manual:2026-11-30] **Handoff transcript readers for Continue, Copilot and AGY.**
   A handoff brief now carries the recent conversation for those sources. AGY text
   comes from `conversations_fts` bodies sliced by `[step, byte]` offsets. Continue
