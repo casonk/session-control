@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CI uploads the wheel and sdist (kept 14 days) when the packaged files change.
+
 ### Changed
 - CI: jobs are skipped when a change cannot affect them (rules in `ci.yml`).
 - Redaction masks quoted secret values whole (any length, including JSON-escaped and truncated quotes) and multiword `NAME=value` env lines; before, a quoted passphrase with spaces could be stored in handoffs and memory notes. Notes and briefs written earlier are not rewritten.
