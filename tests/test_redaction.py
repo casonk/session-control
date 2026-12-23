@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 import pytest
 
@@ -177,3 +178,47 @@ def test_session_record_redaction_is_idempotent(app_config):
     _claude_session_with_secret(app_config)
     session = {s.provider: s for s in SessionScanner(app_config).scan().sessions}["claude"]
     assert redact(session.preview) == (session.preview, 0)
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ('password="two words here"', f'password="{REDACTED}"'),
+        ("password = 'a b'", f"password = '{REDACTED}'"),
+        ('"api_token": "abc"', f'"api_token": "{REDACTED}"'),
+        ('passphrase: "' + "long words " * 40 + 'end"', f'passphrase: "{REDACTED}"'),
+        (r'password="say \"two words\" now" next', f'password="{REDACTED}" next'),
+        ('password="it\'s two; words, (here)" then', f'password="{REDACTED}" then'),
+        (r"{\"password\": \"two words here\"}", rf"{{\"password\": \"{REDACTED}\"}}"),
+        ('password="cut off mid value\nnext line', f'password="{REDACTED}\nnext line'),
+        (f'token="{GITHUB} and more words"', f'token="{REDACTED}"'),
+        ("DB_PASSWORD=two words here\nnext line", f"DB_PASSWORD={REDACTED}\nnext line"),
+        ("  export API_TOKEN=first second", f"  export API_TOKEN={REDACTED}"),
+    ],
+)
+def test_quoted_and_line_delimited_secrets_are_masked_whole(line, expected):
+    assert redact(line) == (expected, 1)
+    assert redact(expected) == (expected, 0)
+
+
+@pytest.mark.parametrize(
+    "plain",
+    [
+        'password="" is empty',
+        'split on "token:" and then "secret:" in the parser',
+        'print("password: " + name)',
+        'url = base + "?token=", value',
+        "The password: ask the owner for it",
+        "password reset is in two words here",
+        "MAX_TOKENS=1000 python run.py",
+    ],
+)
+def test_prose_around_secret_names_is_untouched(plain):
+    assert redact(plain) == (plain, 0)
+
+
+def test_a_long_run_of_secret_words_is_scanned_quickly():
+    text = "token" * 20_000  # took tens of seconds with a backtracking field-name pattern
+    started = time.monotonic()
+    assert redact(text) == (text, 0)
+    assert time.monotonic() - started < 5

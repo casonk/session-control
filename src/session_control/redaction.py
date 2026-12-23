@@ -56,12 +56,42 @@ _AUTH_HEADER = re.compile(
     r"\b(Bearer|Basic)\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE
 )
 
+# Quoted values of named secret fields, any length, masked up to the matching quote. A quote
+# cut off by truncation masks to the end of the line. A value that opens with a space or closing
+# punctuation is left alone: it is code or prose around a name such as "token:", not a value.
+_SECRET_NAME = (
+    r"(?:secret|token|passw(?:or)?d|passwd|passphrase|api[_-]?key|private[_-]?key|credential)"
+)
+# A whole field name that contains a secret word. The lookbehind and lookahead make each word run
+# scanned once; "[\w.-]*word[\w.-]*" backtracks badly on long runs.
+_SECRET_FIELD = rf"(?<![\w.-])(?=[\w.-]*?{_SECRET_NAME})[\w.-]+"
+_QUOTED_SECRET = re.compile(rf"""(?imx)
+    (?P<head>{_SECRET_FIELD}(?:\\?["'])?[ \t]*[:=][ \t]*)
+    (?:
+        (?P<escaped>\\["'])                        # inside a JSON string: \"value\"
+        (?!\[REDACTED\](?P=escaped))
+        (?:(?!(?P=escaped))[^\n])+
+      |
+        (?P<quote>["'])
+        (?!\[REDACTED\](?P=quote)|[\s),\]}}])
+        (?:\\.|(?!(?P=quote))[^\\\n])+
+        (?=(?P=quote)(?!\w)|\\?$)
+    )
+    """)
+
+# An env-file line (NAME=several words): the value runs to the end of the line.
+_ENV_LINE_SECRET = re.compile(
+    r"(?m)^([ \t]*(?:export[ \t]+)?[A-Z0-9_]*"
+    r"(?:SECRET|TOKEN(?!S|IZ)|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|PRIVATE_?KEY|CREDENTIAL)"
+    r"""[A-Z0-9_]*=)(?![\["'$\\])(?=[^\n]*\S[ \t]+\S)\S[^\n]*"""
+)
+
 # Named secret fields: KEY=value, KEY: value, "key": "value".
-_NAMED_SECRET = re.compile(r"""(?ix)
-    (\b[\w.-]*(?:secret|token|passw(?:or)?d|passwd|api[_-]?key|private[_-]?key|credential)[\w.-]*
+_NAMED_SECRET = re.compile(rf"""(?ix)
+    ({_SECRET_FIELD}
      ["']?\s*[:=]\s*["']?)
     (?!\[REDACTED\])
-    [^\s"',;&)\]}]{8,}
+    [^\s"',;&)\]}}]{{8,}}
     """)
 
 # Well-known token shapes, matched anywhere in the text.
@@ -91,6 +121,9 @@ def redact(text: str) -> tuple[str, int]:
         return text, 0
     before = text.count(REDACTED)
     text = _PEM_BLOCK.sub(REDACTED, text)
+    # Whole values go first: a narrower pattern would mask one word and hide the rest from these.
+    text = _QUOTED_SECRET.sub(lambda m: f"{m['head']}{m['escaped'] or m['quote']}{REDACTED}", text)
+    text = _ENV_LINE_SECRET.sub(rf"\1{REDACTED}", text)
     text = _QUERY_PARAM.sub(rf"\1{REDACTED}", text)
     text = _URL_USERINFO.sub(rf"\1{REDACTED}\2", text)
     text = _AUTH_HEADER.sub(rf"\1 {REDACTED}", text)

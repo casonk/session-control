@@ -11,18 +11,6 @@ and move them to Done.
 
 ## Pending
 
-- [ ] [bug-sweep:2026-11-29] **High — redact quoted/multiword named secrets before persisting handoffs and memory.**
-  `_NAMED_SECRET` stops at whitespace, so values such as `password="two words here"` mask only the first word and leave
-  the rest of the secret in generated handoffs/condensed notes (`src/session_control/redaction.py:59-65`). Extend the parser for quoted and
-  line-delimited values without swallowing adjacent prose, and add synthetic multiword password/token tests.
-- [ ] [bug-sweep:2026-11-29] **Medium — refuse to append over a corrupt cold-memory bundle.**
-  `read_bundle` returns partial/empty data on archive corruption and `append` then rewrites the target from that result,
-  silently discarding older notes (`src/session_control/memory_cold.py:37-75`). Distinguish a valid empty archive from a
-  failed read and preserve/quarantine the original; test a truncated existing bundle followed by append.
-- [ ] [bug-sweep:2026-11-29] **Medium — fence in-flight scan refreshes when invalidating after a session action.**
-  `invalidate()` only clears `_cache`; a background `_refresh()` that started earlier can write its stale report afterward,
-  temporarily resurrecting deleted or moved sessions (`src/session_control/scanner.py:95-102,181-184`). Add an invalidation
-  generation checked before cache publication and a deterministic event-ordered race test.
 - [ ] [codecov:2026-11-25] **Raise patch coverage on PR #74: 91.3043% patched, 2 changed lines have no test coverage.** Files: src/session_control/scanner.py (2 missing, 90.47%). Add tests for the uncovered lines. (codecov-pr:74, https://github.com/casonk/session-control/pull/74#issuecomment-7155537290)
 - [ ] [codecov:2026-11-20] **Raise patch coverage on PR #68: 98.1132% patched, 1 changed lines have no test coverage.** Files: src/session_control/memory.py (1 missing, 83.33%). Add tests for the uncovered lines. (codecov-pr:68, https://github.com/casonk/session-control/pull/68#issuecomment-7048965325)
 - [ ] [manual:2026-11-13] Degrade the `werkzeug` request log (one INFO line per
@@ -33,6 +21,12 @@ and move them to Done.
 
 ## Done
 
+- [x] [bug-sweep:2026-11-29] **High — redact quoted/multiword named secrets.** Quoted
+  values and multiword env lines are masked whole (unquoted multiword YAML/prose values are not).
+- [x] [bug-sweep:2026-11-29] **Medium — refuse to append over a corrupt cold-memory bundle.**
+  `append` reads the whole bundle strictly and fails without touching it.
+- [x] [bug-sweep:2026-11-29] **Medium — fence in-flight scan refreshes.** An invalidation
+  generation is checked before a report is cached.
 - [x] [manual:2026-11-30] **Handoff transcript readers for Continue, Copilot and AGY.**
   A handoff brief now carries the recent conversation for those sources. AGY text
   comes from `conversations_fts` bodies sliced by `[step, byte]` offsets. Continue

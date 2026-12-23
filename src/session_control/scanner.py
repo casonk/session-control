@@ -50,6 +50,8 @@ class SessionScanner:
         self._cache: dict[tuple[str, ...] | None, tuple[float, ScanReport]] = {}
         self._refreshing: set[tuple[str, ...] | None] = set()
         self._keepwarm_running = False
+        # Bumped by invalidate(): a scan that started earlier must not publish its report.
+        self._generation = 0
         # Parsed transcripts by file: a scan after the report cache expires re-reads only the
         # files whose modification time or size changed, not every transcript (about 20 s cold).
         self._file_cache: dict[tuple[Any, ...], tuple[tuple[int, int], Any]] = {}
@@ -86,18 +88,24 @@ class SessionScanner:
                     entry = self._cache.get(providers)
                     if entry and time.monotonic() - entry[0] < ttl:
                         return entry[1]
-                report = self._do_scan(providers)
-                with self._lock:
-                    self._cache[providers] = (time.monotonic(), report)
+                report = self._scan_and_publish(providers)
             return report
         return self._do_scan(providers)
+
+    def _scan_and_publish(self, providers: tuple[str, ...] | None) -> ScanReport:
+        """Scan, and cache the report unless ``invalidate()`` ran while scanning."""
+        with self._lock:
+            generation = self._generation
+        report = self._do_scan(providers)
+        with self._lock:
+            if generation == self._generation:
+                self._cache[providers] = (time.monotonic(), report)
+        return report
 
     def _refresh(self, providers: tuple[str, ...] | None) -> None:
         try:
             with self._scan_lock:
-                report = self._do_scan(providers)
-                with self._lock:
-                    self._cache[providers] = (time.monotonic(), report)
+                self._scan_and_publish(providers)
         except Exception:  # noqa: BLE001 - a failed refresh just leaves the older report to expire
             logger.warning("background scan refresh failed", exc_info=True)
         finally:
@@ -181,6 +189,7 @@ class SessionScanner:
     def invalidate(self) -> None:
         """Drop cached scan results after session files change on disk."""
         with self._lock:
+            self._generation += 1
             self._cache.clear()
 
     def _do_scan(self, providers: tuple[str, ...] | None = None) -> ScanReport:

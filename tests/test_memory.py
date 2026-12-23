@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import urllib.error
 from datetime import UTC, datetime, timedelta
@@ -794,3 +795,45 @@ def test_restored_merged_original_is_readable(app_config):
     store.merge_stale(older_than=timedelta(days=1), min_notes=2)
     entry = store.restore("claude-r0")
     assert "Task r0" in entry.body and store.get("claude-r0") is not None
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda raw: raw[: len(raw) // 2],
+        lambda raw: raw[:-4],  # only the gzip trailer is cut short
+        lambda raw: raw[:20] + bytes(b ^ 0xFF for b in raw[20:40]) + raw[40:],
+        lambda raw: b"",
+    ],
+    ids=["truncated", "short-trailer", "flipped-bytes", "zero-length"],
+)
+def test_append_refuses_to_rewrite_a_damaged_bundle(app_config, damage):
+    from session_control import memory_cold
+
+    directory = app_config.trash_dir.parent / "cold"
+    moment = datetime(2026, 3, 1, tzinfo=UTC)
+    path = memory_cold.append(
+        directory, moment, {f"entries/n{i}.md": os.urandom(4000) for i in range(3)}
+    )
+    damaged = damage(path.read_bytes())
+    path.write_bytes(damaged)
+
+    with pytest.raises(OSError, match="damaged"):
+        memory_cold.append(directory, moment, {"entries/new.md": b"new"})
+
+    assert path.read_bytes() == damaged
+    assert not list(directory.glob(".*.tmp"))
+
+
+def test_append_extends_a_valid_empty_bundle(app_config):
+    import tarfile
+
+    from session_control import memory_cold
+
+    directory = app_config.trash_dir.parent / "cold"
+    directory.mkdir(parents=True)
+    moment = datetime(2026, 3, 1, tzinfo=UTC)
+    with tarfile.open(directory / memory_cold.bundle_name(moment), "w:gz"):
+        pass
+    path = memory_cold.append(directory, moment, {"entries/a.md": b"one"})
+    assert memory_cold.read_bundle(path) == {"entries/a.md": b"one"}
