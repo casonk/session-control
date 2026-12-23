@@ -239,3 +239,31 @@ def test_requests_do_not_start_rescans_while_the_keepwarm_loop_runs(monkeypatch)
     assert scanner.scan(allow_stale=True) == "report" and not started  # served, no thread
     scanner._keepwarm_running = False
     scanner._cache[None] = (stamp - 10, report)
+
+
+@pytest.mark.parametrize("background", [False, True], ids=["foreground", "background"])
+def test_a_scan_in_flight_during_invalidate_is_not_cached(monkeypatch, background):
+    import threading
+    from types import SimpleNamespace
+
+    scanner = SessionScanner(SimpleNamespace(scan_cache_ttl_seconds=60.0))
+    started, release = threading.Event(), threading.Event()
+    answers = iter(["before-action", "after-action"])
+
+    def fake_scan(providers):
+        report = next(answers)
+        if report == "before-action":
+            started.set()
+            assert release.wait(5)
+        return report
+
+    monkeypatch.setattr(scanner, "_do_scan", fake_scan)
+    target = (lambda: scanner._refresh(None)) if background else scanner.scan
+    worker = threading.Thread(target=target)
+    worker.start()
+    assert started.wait(5)
+    scanner.invalidate()  # a session was deleted while the scan was running
+    release.set()
+    worker.join(5)
+
+    assert scanner.scan() == "after-action"
