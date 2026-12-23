@@ -11,6 +11,8 @@ and move them to Done.
 
 ## Pending
 
+- [ ] [manual:2026-12-23] **Upload build artifacts from CI.** Attach the built packages to CI runs when the
+  packaged files changed (the `install` rules in `ci.yml`), with a short `retention-days`.
 - [ ] [codecov:2026-11-25] **Raise patch coverage on PR #74: 91.3043% patched, 2 changed lines have no test coverage.** Files: src/session_control/scanner.py (2 missing, 90.47%). Add tests for the uncovered lines. (codecov-pr:74, https://github.com/casonk/session-control/pull/74#issuecomment-7155537290)
 - [ ] [codecov:2026-11-20] **Raise patch coverage on PR #68: 98.1132% patched, 1 changed lines have no test coverage.** Files: src/session_control/memory.py (1 missing, 83.33%). Add tests for the uncovered lines. (codecov-pr:68, https://github.com/casonk/session-control/pull/68#issuecomment-7048965325)
 - [ ] [manual:2026-11-13] Degrade the `werkzeug` request log (one INFO line per
@@ -21,6 +23,7 @@ and move them to Done.
 
 ## Done
 
+- [x] [manual:2026-12-23] **Run CI jobs only when relevant files change.** Jobs are skipped when a change cannot affect them (rules in `ci.yml`).
 - [x] [bug-sweep:2026-11-29] **High — redact quoted/multiword named secrets.** Quoted
   values and multiword env lines are masked whole (unquoted multiword YAML/prose values are not).
 - [x] [bug-sweep:2026-11-29] **Medium — refuse to append over a corrupt cold-memory bundle.**
