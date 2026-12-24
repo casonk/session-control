@@ -16,7 +16,8 @@ and move them to Done.
 ## Done
 
 - [x] [codecov:2026-11-25] **Patch coverage on PR #74.** The two uncovered lines in `scanner.py` (a failed
-  background refresh) now have a test.
+  background refresh) now have a test. (codecov-pr:74; rechecked 2026-12-24: every surviving line
+  #74 changed is covered on `main`, so no further test is needed.)
 - [x] [codecov:2026-11-20] **Patch coverage on PR #68.** The uncovered fallback line in `memory.py` (a note
   with no usable date) now has a test.
 - [x] [manual:2026-11-13] **Quiet the `werkzeug` request log.** Measured over one day, request lines were
