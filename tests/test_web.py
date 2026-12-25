@@ -486,3 +486,12 @@ def test_update_rate_reports_the_values_in_effect(app_config):
     assert rate(scan_cache_ttl_seconds=0.0, render_cache_seconds=0.0)["summary"] == (
         "sessions scanned on every load"
     )
+
+
+def test_ecu_page_lists_submitted_jobs(app_config):
+    job = {"id": "j1", "status": "queued", "priority": "batch", "command": ["make", "bench"]}
+    client = create_app(app_config, ecu_reader=lambda: ({"submitted": [job]}, "")).test_client()
+    body = client.get("/ecu").get_data(as_text=True)
+    assert "make bench" in body
+    empty = create_app(app_config, ecu_reader=lambda: ({}, "")).test_client()
+    assert "No submitted jobs" in empty.get("/ecu").get_data(as_text=True)
