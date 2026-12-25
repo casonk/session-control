@@ -42,6 +42,22 @@
           {% endif %}
         </section>
 
+        <section class="conn-table-wrap" aria-label="Queued jobs">
+          <h2>Queued jobs</h2>
+          {% if document.submitted %}
+            <table class="conn-table">
+              <thead><tr><th>Job</th><th>State</th><th>Priority</th><th>Command</th><th>Waiting on</th></tr></thead>
+              <tbody>
+                {% for job in document.submitted %}
+                  <tr><td>{{ job.id }}</td><td>{{ job.status }}</td><td>{{ job.priority }}</td><td>{{ job.command | join(" ") }}</td><td>{{ job.blocked or "—" }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          {% else %}
+            <p>No submitted jobs.</p>
+          {% endif %}
+        </section>
+
         <section class="conn-table-wrap" aria-label="GPU">
           <h2>GPU</h2>
           {% if document.gpu %}

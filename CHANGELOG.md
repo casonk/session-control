@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The machine load page lists queued and running `ecu submit` jobs with their priority.
 - CI uploads the wheel and sdist (kept 14 days) when the packaged files change.
 
 ### Changed
