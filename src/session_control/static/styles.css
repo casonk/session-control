@@ -38,7 +38,7 @@ a {
 }
 
 .shell {
-  width: min(70rem, 100%);
+  width: min(90rem, 100%);
   margin: 0 auto;
   padding: 18px 14px 36px;
 }
@@ -228,7 +228,7 @@ h2 {
   background: var(--panel);
   border-top: 1px solid var(--line);
   box-shadow: 0 -4px 12px rgb(16 24 40 / 14%);
-  padding: 10px max(14px, calc((100vw - 1120px) / 2 + 14px));
+  padding: 10px max(14px, calc((100vw - 90rem) / 2 + 14px));
 }
 
 .shell.has-selection {
